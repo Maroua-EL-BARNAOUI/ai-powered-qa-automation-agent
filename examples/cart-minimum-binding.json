@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "steps": [
+    {
+      "action": "open_route",
+      "route": "cart"
+    },
+    {
+      "action": "fill",
+      "locator": {
+        "by": "test_id",
+        "value": "line-quantity"
+      },
+      "fixture": "minimum_quantity"
+    },
+    {
+      "action": "click",
+      "locator": {
+        "by": "role",
+        "role": "button",
+        "name": "Save cart"
+      }
+    },
+    {
+      "action": "open_route",
+      "route": "cart"
+    },
+    {
+      "action": "assert_value",
+      "locator": {
+        "by": "test_id",
+        "value": "line-quantity"
+      },
+      "expected": "1"
+    }
+  ]
+}
