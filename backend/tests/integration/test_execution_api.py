@@ -50,7 +50,7 @@ def approve(client, prefix, auth, kind, target_id):
     assert decision.json()["target_type"] == kind
 
 
-def prepare(api, project, *, key="CART-RUN", expected="3", approved=True):
+def prepare(api, project, *, key="CART-RUN", expected="3", approved=True, criterion_ids=None):
     client, auth = api
     prefix, feature, _ = project
     author = auth("author")
@@ -60,6 +60,7 @@ def prepare(api, project, *, key="CART-RUN", expected="3", approved=True):
         json={
             **case_body(feature, key),
             "priority": "critical",
+            "criterion_ids": criterion_ids,
         },
     )
     assert case.status_code == 201, case.text
@@ -113,7 +114,7 @@ def environment(api, project):
     return env
 
 
-def queue(api, project, env_id, selections, key="cart-run"):
+def queue(api, project, env_id, selections, key="cart-run", scope=None):
     client, auth = api
     return client.post(
         f"{project[0]}/runs",
@@ -121,7 +122,11 @@ def queue(api, project, env_id, selections, key="cart-run"):
             **auth("reviewer"),
             "Idempotency-Key": key,
         },
-        json={"environment_id": env_id, "items": selections},
+        json={
+            "environment_id": env_id,
+            "items": selections,
+            "requirement_revision_ids": scope or [],
+        },
     )
 
 
@@ -130,12 +135,33 @@ def test_real_chromium_records_pass_failure_and_private_evidence(api, project, d
     prefix = project[0]
     viewer = auth("viewer")
     env = environment(api, project).json()["id"]
-    passing = prepare(api, project, key="CART-PASS", expected="3")
+    requirement = client.post(
+        f"{prefix}/requirements",
+        headers=auth("author"),
+        json={
+            "key": "REQ-CART-COVERAGE",
+            "title": "Cart coverage",
+            "text": "Save valid cart quantities.",
+            "acceptance_criteria": [
+                {"key": "QTY-SAVE", "description": "A valid quantity is saved."},
+                {"key": "QTY-LIMIT", "description": "The upper limit is five."},
+            ],
+        },
+    )
+    assert requirement.status_code == 201, requirement.text
+    requirement_revision_id = requirement.json()["latest_revision_id"]
+    revision_url = f"{requirement.headers['Location']}/revisions/{requirement_revision_id}"
+    criteria = client.get(revision_url, headers=viewer).json()["acceptance_criteria"]
+    saved_criterion = next(item["id"] for item in criteria if item["key"] == "QTY-SAVE")
+    size = [requirement_revision_id]
+    passing = prepare(api, project, key="CART-PASS", expected="3", criterion_ids=[saved_criterion])
     failing = prepare(api, project, key="CART-MISMATCH", expected="4")
-    queued = queue(api, project, env, [passing, failing])
+    queued = queue(api, project, env, [passing, failing], scope=size)
     assert queued.status_code == 202, queued.text
     run = queued.headers["Location"]
-    assert queue(api, project, env, [passing, failing]).json()["id"] == queued.json()["id"]
+    assert (
+        queue(api, project, env, [passing, failing], scope=size).json()["id"] == queued.json()["id"]
+    )
     assert queue(api, project, env, [passing]).status_code == 409
     assert demo.work_once()
     summary = client.get(f"{run}/summary", headers=viewer).json()
@@ -147,6 +173,8 @@ def test_real_chromium_records_pass_failure_and_private_evidence(api, project, d
     }
     assert summary["counts"]["passed"] == summary["counts"]["failed"] == 1, details
     assert summary["pass_rate"] == summary["failure_rate"] == 0.5
+    assert summary["coverage_scope_size"] == 2
+    assert summary["required_coverage"] == summary["exercised_coverage"] == 0.5
     assert len(summary["critical_failures"]) == 1
     assert details["passed"]["steps"][-1]["status"] == "passed"
     failure = details["failed"]
