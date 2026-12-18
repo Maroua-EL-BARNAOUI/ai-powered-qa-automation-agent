@@ -4,7 +4,7 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-The backend supports authenticated project access, versioned test cases, reviews, CSV/XLSX imports, and approval-gated Chromium runs on the demo cart. Phase 5 adds structured test case generation from versioned requirements, clarification and review workflows, and run-level requirement coverage. Retrieval, LangGraph orchestration, and the dashboard are planned for later phases.
+The backend supports authenticated project access, versioned cases, CSV/XLSX imports, approval-gated Chromium runs, and structured test generation. Phase 6 adds project-scoped retrieval, resumable clarification workflows, evidence-backed failure analysis, and HTML/PDF reports. Jira, MCP, and the dashboard are planned for later phases.
 
 ## Run the backend
 
@@ -13,6 +13,8 @@ Follow the [Phase 3 setup and API walkthrough](docs/phase-3-backend.md) to confi
 Follow the [Phase 4 browser execution guide](docs/phase-4-browser-execution.md) to start the demo target and worker and run an approved test in Chromium.
 
 Follow the [Phase 5 generation guide](docs/phase-5-test-generation.md) to configure the generation worker, submit a requirement, resolve ambiguity, and review model-generated drafts.
+
+Follow the [Phase 6 knowledge and reporting guide](docs/phase-6-knowledge-workflows.md) to index project sources, investigate failures, and export reports.
 
 ## Platform capabilities
 
