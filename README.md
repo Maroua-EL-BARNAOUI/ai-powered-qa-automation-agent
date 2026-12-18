@@ -4,7 +4,7 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-Phase 1 defines the requirements and architecture for review. Implementation, installation instructions, and verified dashboard screenshots will be added as their corresponding phases are completed.
+The requirements, architecture, database design, and API contracts are defined. Backend implementation is the next phase.
 
 ## Planned capabilities
 
@@ -20,6 +20,8 @@ Phase 1 defines the requirements and architecture for review. Implementation, in
 FastAPI and the MCP server share Python application services and project permissions. PostgreSQL stores authoritative records and queues durable jobs. A worker coordinates LangGraph workflows, retrieves context from ChromaDB, and dispatches approved tests to an isolated Playwright runner. React provides the planned review and reporting interface.
 
 The [Phase 1 architecture proposal](docs/phase-1-architecture.md) contains the system diagram, workflow gates, metric definitions, and delivery plan.
+
+The [data model and repository design](docs/phase-2-data-and-layout.md) and [REST and MCP contracts](docs/phase-2-api-contracts.md) define how the platform will store and expose data.
 
 ## Example workflow
 
