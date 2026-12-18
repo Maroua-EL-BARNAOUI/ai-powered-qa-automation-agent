@@ -1,0 +1,32 @@
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="QA_", env_file=(".env", "../.env"), extra="ignore"
+    )
+
+    database_url: SecretStr
+    oidc_issuer: str = Field(max_length=512)
+    oidc_audience: str = Field(min_length=1)
+    oidc_jwks_url: AnyHttpUrl
+    oidc_operator_subjects: frozenset[str] = frozenset()
+    @field_validator("oidc_issuer", "oidc_jwks_url", mode="before")
+    @classmethod
+    def validate_identity_url(cls, value: str) -> str:
+        if value != value.strip():
+            raise ValueError("Identity URLs must exclude surrounding whitespace")
+        url = AnyHttpUrl(value)
+        if url.username or url.password or url.fragment:
+            raise ValueError("Identity URLs must exclude credentials and fragments")
+        if url.scheme != "https" and url.host not in {"localhost", "127.0.0.1", "[::1]"}:
+            raise ValueError("Identity URLs require HTTPS outside local development")
+        return value
+
+    @field_validator("oidc_issuer")
+    @classmethod
+    def validate_issuer(cls, value: str) -> str:
+        if AnyHttpUrl(value).query is not None:
+            raise ValueError("OIDC issuer URLs must exclude query parameters")
+        return value
