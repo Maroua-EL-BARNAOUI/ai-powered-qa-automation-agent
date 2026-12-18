@@ -131,7 +131,7 @@ class RevisionOut(Model):
 
 
 class ReviewCreate(Model):
-    target_type: Literal["case_revision", "automation_binding"]
+    target_type: Literal["case_revision", "automation_binding", "jira_draft_revision"]
     target_id: UUID
 
 
@@ -142,12 +142,13 @@ class ReviewDecision(Model):
 
 class ReviewOut(Model):
     id: UUID
-    target_type: Literal["case_revision", "automation_binding"]
+    target_type: Literal["case_revision", "automation_binding", "jira_draft_revision"]
     target_id: UUID
     state: Literal["pending", "approved", "rejected"]
     requested_by: UUID
     decided_by: UUID | None
     decided_at: datetime | None
+    expires_at: datetime | None
     rationale: str | None
 
 

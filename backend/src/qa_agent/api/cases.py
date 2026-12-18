@@ -19,7 +19,8 @@ from qa_agent.api.schemas import (
 from qa_agent.application.catalog import Catalog
 from qa_agent.application.common import etag, require_version
 from qa_agent.application.execution import Execution
-from qa_agent.domain.catalog import EDITORS, Priority, ReviewState
+from qa_agent.application.jira import Jira
+from qa_agent.domain.catalog import EDITORS, REVIEWERS, Priority, ReviewState
 from qa_agent.persistence.models import Case, Review, Revision, Suite
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["Test cases and reviews"])
@@ -134,14 +135,21 @@ def remove_suite_case(suite_id: UUID, case_id: UUID, scope: Scope):
 
 
 def review_out(item):
+    if item.jira_draft_revision_id is not None:
+        target_type, target_id = "jira_draft_revision", item.jira_draft_revision_id
+    elif item.automation_binding_id is not None:
+        target_type, target_id = "automation_binding", item.automation_binding_id
+    else:
+        target_type, target_id = "case_revision", item.case_revision_id
     return ReviewOut(
         id=item.id,
-        target_type="automation_binding" if item.automation_binding_id else "case_revision",
-        target_id=item.automation_binding_id or item.case_revision_id,
+        target_type=target_type,
+        target_id=target_id,
         state=item.state,
         requested_by=item.requested_by,
         decided_by=item.decided_by,
         decided_at=item.decided_at,
+        expires_at=item.expires_at,
         rationale=item.rationale,
     )
 
@@ -157,7 +165,9 @@ def list_reviews(scope: Scope, page: Paging, state: ReviewState | None = None):
 
 @router.post("/reviews", response_model=ReviewOut, status_code=201)
 def request_review(data: ReviewCreate, scope: Scope, response: Response):
-    if data.target_type == "automation_binding":
+    if data.target_type == "jira_draft_revision":
+        review = Jira(scope).request_review(data.target_id)
+    elif data.target_type == "automation_binding":
         review = Execution(scope).binding_review_request(data.target_id)
     else:
         review = Catalog(scope).request_review(data.target_id)
@@ -182,6 +192,11 @@ def decide_review(
     response: Response,
     if_match: IfMatch = None,
 ):
-    review = Execution(scope).decide_review(review_id, data.decision, data.rationale, if_match)
+    scope.require(REVIEWERS, write=True)
+    current = scope.get(Review, review_id)
+    if current.jira_draft_revision_id is not None:
+        review = Jira(scope).decide(review_id, data, if_match)
+    else:
+        review = Execution(scope).decide_review(review_id, data.decision, data.rationale, if_match)
     response.headers["ETag"] = etag(review)
     return review_out(review)

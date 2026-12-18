@@ -3,6 +3,8 @@ from pathlib import Path
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from qa_agent.domain.jira import JiraCredential, JiraSite
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -20,6 +22,8 @@ class Settings(BaseSettings):
     llm_model: str | None = Field(default=None, max_length=128)
     embedding_model: str | None = Field(default=None, max_length=128)
     chroma_url: AnyHttpUrl | None = None
+    jira_sites: dict[JiraSite, JiraCredential] = Field(default_factory=dict, repr=False)
+    mcp_resource_url: AnyHttpUrl | None = None
 
     @property
     def demo_origin(self) -> str:

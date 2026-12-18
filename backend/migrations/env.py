@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 
 from qa_agent.persistence import (
     execution_models,  # noqa: F401
+    jira_models,  # noqa: F401
     knowledge_models,  # noqa: F401
     requirement_models,  # noqa: F401
 )

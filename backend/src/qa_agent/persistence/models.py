@@ -183,10 +183,12 @@ class Review(Scoped, Base):
     __table_args__ = (
         UniqueConstraint("case_revision_id", name="uq_review_revision"),
         UniqueConstraint("automation_binding_id", name="uq_review_binding"),
+        UniqueConstraint("jira_draft_revision_id", name="uq_review_jira_revision"),
         scoped("test_case_revisions", "case_revision_id", name="fk_review_revision"),
         scoped("automation_bindings", "automation_binding_id", name="fk_review_binding"),
+        scoped("jira_draft_revisions", "jira_draft_revision_id", name="fk_review_jira_revision"),
         CheckConstraint(
-            "(case_revision_id IS NULL) <> (automation_binding_id IS NULL)",
+            "num_nonnulls(case_revision_id, automation_binding_id, jira_draft_revision_id) = 1",
             name="ck_review_single_target",
         ),
         allowed("state", ReviewState, "ck_review_state"),
@@ -200,10 +202,12 @@ class Review(Scoped, Base):
 
     case_revision_id: Mapped[UUID | None]
     automation_binding_id: Mapped[UUID | None]
+    jira_draft_revision_id: Mapped[UUID | None]
     requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     state: Mapped[str] = mapped_column(String(12), default=ReviewState.PENDING.value)
     decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rationale: Mapped[str | None] = mapped_column(Text)
     edit_version: Mapped[int] = mapped_column(default=1)
 
