@@ -1,0 +1,15 @@
+{
+  "key": "REQ-CART-QTY",
+  "title": "Cart quantity",
+  "text": "A shopper can save a whole-number line-item quantity from 1 through 5. On save, invalid values display “Enter a whole number from 1 to 5” and preserve the last saved quantity. Reloading the cart shows the last valid saved quantity.",
+  "acceptance_criteria": [
+    {
+      "key": "QTY-VALID",
+      "description": "A whole-number quantity from 1 through 5 is saved and persists after reload."
+    },
+    {
+      "key": "QTY-INVALID",
+      "description": "An invalid quantity displays the validation message and preserves the last saved quantity."
+    }
+  ]
+}

@@ -4,7 +4,7 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-The backend supports authenticated project access, versioned test cases, reviews, and CSV/XLSX imports. Phase 4 adds approval-gated Chromium runs on the owned demo cart, private execution evidence, and deterministic summaries. AI workflows and the dashboard are planned for later phases.
+The backend supports authenticated project access, versioned test cases, reviews, CSV/XLSX imports, and approval-gated Chromium runs on the demo cart. Phase 5 adds structured test case generation from versioned requirements, clarification and review workflows, and run-level requirement coverage. Retrieval, LangGraph orchestration, and the dashboard are planned for later phases.
 
 ## Run the backend
 
@@ -12,10 +12,12 @@ Follow the [Phase 3 setup and API walkthrough](docs/phase-3-backend.md) to confi
 
 Follow the [Phase 4 browser execution guide](docs/phase-4-browser-execution.md) to start the demo target and worker and run an approved test in Chromium.
 
+Follow the [Phase 5 generation guide](docs/phase-5-test-generation.md) to configure the generation worker, submit a requirement, resolve ambiguity, and review model-generated drafts.
+
 ## Platform capabilities
 
 - Manage versioned test cases and import CSV or XLSX files with a validation preview. Available in the API.
-- Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review.
+- Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review. Available through the generation API.
 - Run approved tests in Playwright and preserve assertions, timings, browser logs, screenshots, and traces. Available for the demo target.
 - Suggest causes for failures using recorded evidence and cite relevant project documents.
 - Export execution summaries, failure rates, and requirements coverage as HTML or PDF.
