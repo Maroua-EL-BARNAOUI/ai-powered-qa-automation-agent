@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 
-from qa_agent.api import projects
+from qa_agent.api import cases, projects
 from qa_agent.api.schemas import ProblemOut
 from qa_agent.config import Settings
 from qa_agent.domain.errors import Problem
@@ -188,7 +188,7 @@ def create_app(settings: Settings | None = None, verifier: TokenVerifier | None 
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return {"status": "ready"}
 
-    for router in (projects.router,):
+    for router in (projects.router, cases.router):
         app.include_router(router, prefix="/api/v1")
 
     def openapi():
