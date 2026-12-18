@@ -1,5 +1,6 @@
 from qa_agent.application.generation_worker import GenerationWorker
 from qa_agent.domain.requirements import GeneratedCases, RequirementAssessment
+from qa_agent.workflows.checkpoints import postgres_checkpoints
 
 INITIAL = "A shopper can save a cart quantity. The allowed quantity range needs confirmation."
 RULE = "A shopper can save whole-number quantities from 1 to 5."
@@ -133,8 +134,9 @@ def test_generation_pauses_for_clarification_and_human_review(api, project):
     )
     url = generation.headers["Location"]
     fake = FixtureDesigner()
-    worker = GenerationWorker(client.app.state.sessions, fake)
-    assert worker.tick()
+    dsn = client.app.state.settings.database_url.get_secret_value()
+    with postgres_checkpoints(dsn) as saver:
+        assert GenerationWorker(client.app.state.sessions, fake, checkpointer=saver).tick()
     paused = client.get(url, headers=auth("author")).json()
     assert paused["state"] == "awaiting_clarification"
     assert paused["analyses"][0]["questions"][0]["blocking"]
@@ -164,11 +166,13 @@ def test_generation_pauses_for_clarification_and_human_review(api, project):
         },
     )
     assert accepted.status_code == 200 and accepted.json()["state"] == "queued", accepted.text
-    assert worker.tick()
+    with postgres_checkpoints(dsn) as saver:
+        worker = GenerationWorker(client.app.state.sessions, fake, checkpointer=saver)
+        assert worker.tick()
+        assert not worker.tick()
     generated = client.get(url, headers=auth("reviewer")).json()
     assert generated["state"] == "awaiting_review", generated
     assert fake.calls == ["analyze", "analyze", "generate"]
-    assert not worker.tick()
     categories = set()
     for draft in generated["drafts"]:
         case_url = f"{prefix}/cases/{draft['case_id']}"

@@ -5,16 +5,23 @@ from datetime import timedelta
 from time import sleep
 from uuid import UUID, uuid4
 
+from chromadb.errors import ChromaError
+from httpx import HTTPError
+from langgraph.checkpoint.memory import InMemorySaver
+from openai import APIError
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from qa_agent.application.catalog import Catalog
 from qa_agent.application.common import ProjectAccess
+from qa_agent.application.knowledge import Knowledge
 from qa_agent.application.requirements import Requirements, pause
 from qa_agent.config import Settings
 from qa_agent.domain.catalog import EDITORS, CaseContent
 from qa_agent.domain.errors import Problem
+from qa_agent.domain.requirements import GeneratedCases, RequirementAssessment
 from qa_agent.integrations.llm import GenerationFailure, OpenAITestDesigner, TestDesigner
+from qa_agent.integrations.vector_index import connect_index
 from qa_agent.persistence.database import create_sessions
 from qa_agent.persistence.models import Feature, Suite, now
 from qa_agent.persistence.requirement_models import (
@@ -23,6 +30,8 @@ from qa_agent.persistence.requirement_models import (
     RequirementAnalysis,
     RequirementRevision,
 )
+from qa_agent.workflows.checkpoints import postgres_checkpoints
+from qa_agent.workflows.graphs import advance_generation, generation_flow
 
 LEASE = timedelta(seconds=120)
 SECRET = re.compile(
@@ -53,9 +62,11 @@ def grounded(value: str, inputs: list[str]) -> bool:
 
 
 class GenerationWorker:
-    def __init__(self, sessions, designer: TestDesigner):
+    def __init__(self, sessions, designer: TestDesigner, *, checkpointer=None, index=None):
         self.sessions = sessions
         self.designer = designer
+        self.checkpointer = checkpointer if checkpointer is not None else InMemorySaver()
+        self.index = index
 
     def claim(self):
         with self.sessions.begin() as db:
@@ -113,60 +124,113 @@ class GenerationWorker:
                 {item.key: item.id for item in criteria},
             )
 
+    def context(self, job):
+        if self.index is None:
+            return []
+        try:
+            with self.sessions() as db:
+                scope = ProjectAccess(db, job.project_id, job.actor_id, job.request_id)
+                return Knowledge(scope).find(job.content["text"], self.index, limit=5)
+        except (ChromaError, HTTPError, APIError, ValueError):
+            log.warning("generation_retrieval_unavailable workflow_id=%s", job.workflow_id)
+            return []
+
     def tick(self) -> bool:
         job = self.claim()
         if job is None:
             return False
-        assessment = drafts = None
+        assessment = None
         try:
-            parts = [
+            primary = [
                 job.content["text"],
-                *(item["description"] for item in job.content["acceptance_criteria"]),
+                *(v["description"] for v in job.content["acceptance_criteria"]),
             ]
-            if any(SECRET.search(value) for value in [job.content["title"], *parts]):
+            if any(SECRET.search(value) for value in [job.content["title"], *primary]):
                 raise GenerationFailure("potential_secret_in_requirement")
-            assessment = self.designer.analyze(job.content)
-            if (
-                len(assessment.questions) > 12
-                or len(assessment.criteria) > 12
-                or any(
-                    not item.question.strip() or len(item.question) > 1000
-                    for item in assessment.questions
-                )
-                or any(
-                    not item.description.strip() or len(item.description) > 1000
-                    for item in assessment.criteria
-                )
-                or any(
-                    not grounded(item.source_quote, parts)
-                    for item in [*assessment.questions, *assessment.criteria]
-                )
-            ):
-                assessment = None
-                raise GenerationFailure("llm_output_ungrounded")
-            if not any(question.blocking for question in assessment.questions):
-                drafts = self.designer.generate(job.content, assessment)
-                descriptions = set()
-                for draft in drafts.cases:
-                    signature = " ".join(draft.description.lower().split())
-                    if (
-                        not grounded(draft.source_quote, parts)
-                        or set(draft.criterion_keys) - job.criteria.keys()
-                        or len(set(draft.criterion_keys)) != len(draft.criterion_keys)
-                        or signature in descriptions
-                    ):
-                        raise GenerationFailure("llm_output_ungrounded")
-                    descriptions.add(signature)
-            self.persist(job, assessment, drafts, error_code=None)
+            context = self.context(job)
+            parts = primary + [source["excerpt"] for source in context]
+            model_input = {**job.content, "knowledge_context": context}
+
+            def analyze(revision_id):
+                if revision_id != str(job.requirement_revision_id):
+                    raise GenerationFailure("generation_revision_changed")
+                result = self.designer.analyze(model_input)
+                if (
+                    len(result.questions) > 12
+                    or len(result.criteria) > 12
+                    or any(
+                        not q.question.strip() or len(q.question) > 1000 for q in result.questions
+                    )
+                    or any(
+                        not c.description.strip() or len(c.description) > 1000
+                        for c in result.criteria
+                    )
+                    or any(
+                        not grounded(item.source_quote, parts)
+                        for item in [*result.questions, *result.criteria]
+                    )
+                ):
+                    raise GenerationFailure("llm_output_ungrounded")
+                return result.model_dump(mode="json")
+
+            def generate(analysis):
+                try:
+                    result = self.designer.generate(
+                        model_input, RequirementAssessment.model_validate(analysis)
+                    )
+                    descriptions = set()
+                    for draft in result.cases:
+                        signature = " ".join(draft.description.lower().split())
+                        if (
+                            not grounded(draft.source_quote, parts)
+                            or set(draft.criterion_keys) - job.criteria.keys()
+                            or len(set(draft.criterion_keys)) != len(draft.criterion_keys)
+                            or signature in descriptions
+                        ):
+                            raise GenerationFailure("llm_output_ungrounded")
+                        descriptions.add(signature)
+                    return {"drafts": result.model_dump(mode="json")}
+                except GenerationFailure as error:
+                    return {"error_code": error.code}
+
+            graph = generation_flow(self.checkpointer, analyze, generate)
+            result = advance_generation(graph, job.workflow_id, job.requirement_revision_id)
+            assessment = RequirementAssessment.model_validate(result["assessment"])
+            drafts = (
+                GeneratedCases.model_validate(result["drafts"]) if result.get("drafts") else None
+            )
+
+            def cite(quote):
+                if grounded(quote, primary):
+                    return []
+                return [source["id"] for source in context if grounded(quote, [source["excerpt"]])]
+
+            analysis_citations = {
+                source
+                for item in [*assessment.questions, *assessment.criteria]
+                for source in cite(item.source_quote)
+            }
+            self.persist(
+                job,
+                assessment,
+                drafts,
+                error_code=result.get("error_code"),
+                analysis_citations=analysis_citations,
+                draft_citations=[cite(draft.source_quote) for draft in drafts.cases]
+                if drafts
+                else [],
+            )
         except GenerationFailure as exc:
             self.persist(job, assessment, None, error_code=exc.code)
         except ValidationError:
             self.persist(job, assessment, None, error_code="llm_output_invalid")
         except Problem:
-            self.persist(job, assessment, None, error_code="generation_target_unavailable")
+            self.persist(job, None, None, error_code="generation_target_unavailable")
         return True
 
-    def persist(self, task, assessment, drafts, *, error_code):
+    def persist(
+        self, task, assessment, drafts, *, error_code, analysis_citations=(), draft_citations=()
+    ):
         with self.sessions.begin() as db:
             scope = ProjectAccess(db, task.project_id, task.actor_id, task.request_id)
             try:
@@ -186,20 +250,21 @@ class GenerationWorker:
                 return
             workflow = db.get(GenerationWorkflow, task.workflow_id)
             if assessment is not None:
-                db.add(
-                    RequirementAnalysis(
-                        project_id=task.project_id,
-                        workflow_id=workflow.id,
-                        requirement_revision_id=task.requirement_revision_id,
-                        assessment=assessment.model_dump(mode="json"),
-                    )
+                record = RequirementAnalysis(
+                    project_id=task.project_id,
+                    workflow_id=workflow.id,
+                    requirement_revision_id=task.requirement_revision_id,
+                    assessment=assessment.model_dump(mode="json"),
                 )
+                db.add(record)
+                db.flush()
+                Knowledge(scope).cite(analysis_citations, requirement_analysis_id=record.id)
             if error_code is not None:
                 workflow.state, workflow.error_code = "failed", error_code
             elif drafts is None:
                 pause(workflow, "awaiting_clarification")
             else:
-                self.save_drafts(scope, workflow, task, drafts)
+                self.save_drafts(scope, workflow, task, drafts, draft_citations)
                 pause(workflow, "awaiting_review")
             job.state, job.lease_expires_at = "finished", None
             scope.audit(
@@ -208,7 +273,7 @@ class GenerationWorker:
             log.info("generation_processed workflow_id=%s state=%s", workflow.id, workflow.state)
 
     @staticmethod
-    def save_drafts(scope, workflow, task, drafts):
+    def save_drafts(scope, workflow, task, drafts, draft_citations):
         feature = scope.get(Feature, workflow.feature_id)
         suite = scope.get(Suite, workflow.suite_id) if workflow.suite_id else None
         if feature.archived_at is not None or (suite and suite.archived_at is not None):
@@ -234,6 +299,8 @@ class GenerationWorker:
             if suite:
                 catalog.membership(suite.id, case.id, add=True)
             catalog.request_review(revision.id)
+            if draft_citations:
+                Knowledge(scope).cite(draft_citations[index - 1], case_revision_id=revision.id)
 
 
 def main():
@@ -246,10 +313,16 @@ def main():
     sessions = create_sessions(settings.database_url.get_secret_value())
     designer = OpenAITestDesigner(settings.llm_api_key.get_secret_value(), settings.llm_model)
     try:
-        worker = GenerationWorker(sessions, designer)
-        while True:
-            if not worker.tick():
-                sleep(1)
+        with postgres_checkpoints(settings.database_url.get_secret_value()) as saver:
+            worker = GenerationWorker(
+                sessions,
+                designer,
+                checkpointer=saver,
+                index=connect_index(settings, designer.client),
+            )
+            while True:
+                if not worker.tick():
+                    sleep(1)
     except KeyboardInterrupt:
         pass
     finally:

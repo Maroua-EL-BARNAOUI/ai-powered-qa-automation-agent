@@ -58,6 +58,7 @@ class QueuedWorkflow(Model):
 
 class PublishedAssessment(RequirementAssessment):
     requirement_revision_id: UUID
+    citations: list[dict]
 
 
 class DraftReference(Model):

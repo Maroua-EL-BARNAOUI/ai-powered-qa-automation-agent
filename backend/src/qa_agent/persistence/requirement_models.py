@@ -94,6 +94,7 @@ class GenerationWorkflow(Scoped, Base):
 class RequirementAnalysis(Scoped, Base):
     __tablename__ = "requirement_analyses"
     __table_args__ = (
+        UniqueConstraint("project_id", "id", name="uq_requirement_analysis_scope"),
         scoped("workflow_instances", "workflow_id", name="fk_requirement_analysis_workflow"),
         scoped(
             "requirement_revisions",

@@ -1,36 +1,11 @@
-import importlib.util
 import json
 from datetime import timedelta
-from pathlib import Path
-from threading import Thread
 
-import pytest
 from sqlalchemy import select
 from test_catalog_api import case_body
 
-from qa_agent.execution.worker import Worker
 from qa_agent.persistence.execution_models import RunJob
 from qa_agent.persistence.models import now
-
-
-@pytest.fixture
-def demo(api, tmp_path):
-    client, _ = api
-    source = Path(__file__).resolve().parents[3] / "examples" / "cart_demo.py"
-    spec = importlib.util.spec_from_file_location("local_qa_demo", source)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with module.ThreadingHTTPServer(("127.0.0.1", 0), module.DemoHandler) as server:
-        settings = client.app.state.settings
-        settings.demo_port = server.server_port
-        settings.artifact_dir = tmp_path / "evidence"
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            yield Worker(settings, client.app.state.sessions)
-        finally:
-            server.shutdown()
-            thread.join(timeout=5)
 
 
 def approve(client, prefix, auth, kind, target_id):

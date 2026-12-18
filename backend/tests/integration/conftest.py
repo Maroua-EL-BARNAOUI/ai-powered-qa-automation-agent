@@ -1,6 +1,8 @@
+import importlib.util
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -15,7 +17,9 @@ from sqlalchemy.engine import make_url
 
 from qa_agent.api.main import create_app
 from qa_agent.config import Settings
+from qa_agent.execution.worker import Worker
 from qa_agent.integrations.identity import OidcVerifier
+from qa_agent.workflows.checkpoints import checkpoint_schema_name
 
 
 @pytest.fixture
@@ -41,6 +45,8 @@ def postgres_url(monkeypatch):
     finally:
         with engine.begin() as connection:
             connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
+            graph_schema = checkpoint_schema_name(schema)
+            connection.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{graph_schema}" CASCADE')
         engine.dispose()
 
 
@@ -98,3 +104,23 @@ def project(api):
         added = client.put(f"{prefix}/members/{who}", headers=admin, json={"role": role})
         assert added.status_code == 201, added.text
     return prefix, feature.json()["id"], suite.json()["id"]
+
+
+@pytest.fixture
+def demo(api, tmp_path):
+    client, _ = api
+    source = Path(__file__).resolve().parents[3] / "examples" / "cart_demo.py"
+    spec = importlib.util.spec_from_file_location("local_qa_demo", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with module.ThreadingHTTPServer(("127.0.0.1", 0), module.DemoHandler) as server:
+        settings = client.app.state.settings
+        settings.demo_port = server.server_port
+        settings.artifact_dir = tmp_path / "evidence"
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield Worker(settings, client.app.state.sessions)
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     artifact_dir: Path = Path(".local/evidence")
     llm_api_key: SecretStr | None = None
     llm_model: str | None = Field(default=None, max_length=128)
+    embedding_model: str | None = Field(default=None, max_length=128)
+    chroma_url: AnyHttpUrl | None = None
 
     @property
     def demo_origin(self) -> str:

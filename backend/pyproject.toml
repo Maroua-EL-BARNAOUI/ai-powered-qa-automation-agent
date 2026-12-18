@@ -9,8 +9,11 @@ description = "Authenticated API for reviewable QA test cases"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14,<2",
+    "chromadb>=1.1,<2",
     "defusedxml>=0.7,<1",
     "fastapi>=0.168,<1",
+    "langgraph>=1,<2",
+    "langgraph-checkpoint-postgres>=3,<4",
     "openpyxl>=3.1,<4",
     "openai>=2,<3",
     "playwright>=1.59,<2",

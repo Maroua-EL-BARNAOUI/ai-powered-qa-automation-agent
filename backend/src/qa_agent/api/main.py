@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 
-from qa_agent.api import cases, execution, imports, projects, requirements
+from qa_agent.api import cases, execution, imports, knowledge, projects, requirements
 from qa_agent.api.schemas import ProblemOut
 from qa_agent.application.imports import MAX_BYTES
 from qa_agent.config import Settings
@@ -196,6 +196,7 @@ def create_app(settings: Settings | None = None, verifier: TokenVerifier | None 
         imports.router,
         execution.router,
         requirements.router,
+        knowledge.router,
     ):
         app.include_router(router, prefix="/api/v1")
 

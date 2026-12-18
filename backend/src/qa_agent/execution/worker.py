@@ -31,7 +31,9 @@ from qa_agent.persistence.execution_models import (
     RunJob,
     StepResult,
 )
+from qa_agent.persistence.knowledge_models import AnalysisJob
 from qa_agent.persistence.models import Member, User, now
+from qa_agent.workflows.graphs import browser_execution_flow
 
 LEASE = timedelta(seconds=90)
 RUNNER_TIMEOUT = 60
@@ -139,7 +141,7 @@ class Worker:
                     attempt.detail = (
                         "The worker stopped reporting progress before an outcome was saved."
                     )
-                self._finish(job, run, "interrupted")
+                self._finish(db, job, run, "interrupted")
             job = db.scalar(
                 select(RunJob)
                 .where(RunJob.state == "queued")
@@ -172,9 +174,17 @@ class Worker:
         )
 
     @staticmethod
-    def _finish(job, run, state):
+    def _finish(db, job, run, state):
         job.state, job.lease_expires_at = "finished", None
         run.state, run.finished_at = state, now()
+        db.add(
+            AnalysisJob(
+                project_id=run.project_id,
+                resource_id=run.id,
+                actor_id=run.requested_by,
+                kind="post_run",
+            )
+        )
         log.info(json.dumps({"event": "run_finished", "run_id": str(run.id), "state": state}))
 
     def _take_next(self, claim: Claim) -> Task | None:
@@ -195,10 +205,10 @@ class Worker:
             if run.cancellation_requested_at is not None:
                 for item in remaining:
                     item.disposition, item.reason = "cancelled", "run_cancelled"
-                self._finish(job, run, "cancelled")
+                self._finish(db, job, run, "cancelled")
                 return None
             if not remaining:
-                self._finish(job, run, "completed")
+                self._finish(db, job, run, "completed")
                 return None
             revision = db.get(EnvironmentRevision, run.environment_revision_id)
             env = db.get(Environment, revision.environment_id)
@@ -233,7 +243,7 @@ class Worker:
             if reason is not None:
                 for item in remaining:
                     item.disposition, item.reason = "skipped", reason
-                self._finish(job, run, "interrupted")
+                self._finish(db, job, run, "interrupted")
                 return None
             item = remaining[0]
             binding = db.get(Binding, item.binding_id)
@@ -272,7 +282,7 @@ class Worker:
                     )
                 )
             if result.status == "incomplete":
-                self._finish(job, db.get(Run, job.run_id), "interrupted")
+                self._finish(db, job, db.get(Run, job.run_id), "interrupted")
             else:
                 job.lease_expires_at = now() + LEASE
             return True
@@ -281,6 +291,10 @@ class Worker:
         claim = self._claim()
         if claim is None:
             return False
+        browser_execution_flow(lambda: self._run_claim(claim)).invoke({"run_id": str(claim.job_id)})
+        return True
+
+    def _run_claim(self, claim):
         self.storage.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         while task := self._take_next(claim):
             files = []
@@ -306,7 +320,6 @@ class Worker:
                         self.storage.path(file.storage_key).unlink(missing_ok=True)
             if not persisted or result.status == "incomplete":
                 break
-        return True
 
 
 def main() -> None:

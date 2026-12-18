@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from qa_agent.application.common import ProjectAccess, require_version
+from qa_agent.application.knowledge import Knowledge
 from qa_agent.domain.catalog import EDITORS, Role
 from qa_agent.domain.errors import conflict, denied, missing
 from qa_agent.persistence.models import Feature, IdempotencyRecord, Review, Revision, Suite, now
@@ -228,7 +229,11 @@ class Requirements:
             "model_id": workflow.model_id,
             "drafts": list(drafts.values()),
             "analyses": [
-                {"requirement_revision_id": item.requirement_revision_id, **item.assessment}
+                {
+                    "requirement_revision_id": item.requirement_revision_id,
+                    **item.assessment,
+                    "citations": Knowledge(self.scope).citations(requirement_analysis_id=item.id),
+                }
                 for item in analyses
             ],
         }
