@@ -4,7 +4,7 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-The backend supports authenticated project access, versioned cases, CSV/XLSX imports, approval-gated Chromium runs, and structured test generation. Phase 6 adds project-scoped retrieval, resumable clarification workflows, evidence-backed failure analysis, and HTML/PDF reports. Jira, MCP, and the dashboard are planned for later phases.
+The backend supports authenticated project access, versioned cases, CSV/XLSX imports, approved Chromium runs, and structured test generation. ChromaDB and LangGraph support scoped retrieval and evidence-backed reporting. Phase 7 adds authenticated MCP tools and human-approved Jira Cloud submissions. The React dashboard is the next phase.
 
 ## Run the backend
 
@@ -16,6 +16,8 @@ Follow the [Phase 5 generation guide](docs/phase-5-test-generation.md) to config
 
 Follow the [Phase 6 knowledge and reporting guide](docs/phase-6-knowledge-workflows.md) to index project sources, investigate failures, and export reports.
 
+Follow the [Phase 7 MCP and Jira guide](docs/phase-7-mcp-jira.md) to configure access scopes and submit a human-approved bug.
+
 ## Platform capabilities
 
 - Manage versioned test cases and import CSV or XLSX files with a validation preview. Available in the API.
@@ -23,7 +25,7 @@ Follow the [Phase 6 knowledge and reporting guide](docs/phase-6-knowledge-workfl
 - Run approved tests in Playwright and preserve assertions, timings, browser logs, screenshots, and traces. Available for the demo target.
 - Suggest causes for failures using recorded evidence and cite relevant project documents.
 - Export execution summaries, failure rates, and requirements coverage as HTML or PDF.
-- Publish reviewed bug reports to Jira Cloud via an approval-gated MCP tool.
+- Publish reviewed bug reports to Jira Cloud via an authenticated, approval-gated MCP tool.
 
 ## Architecture
 
