@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     oidc_operator_subjects: frozenset[str] = frozenset()
     demo_port: int = Field(default=8765, ge=1024, le=65535)
     artifact_dir: Path = Path(".local/evidence")
+    llm_api_key: SecretStr | None = None
+    llm_model: str | None = Field(default=None, max_length=128)
 
     @property
     def demo_origin(self) -> str:

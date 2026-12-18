@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from qa_agent.application.catalog import Catalog
 from qa_agent.application.common import ProjectAccess, require_version
+from qa_agent.application.coverage import RunCoverage
 from qa_agent.domain.browser import BindingSpec, RunRequest
 from qa_agent.domain.catalog import EDITORS, REVIEWERS, ReviewState, Role
 from qa_agent.domain.errors import conflict, denied, missing
@@ -329,17 +330,20 @@ class Execution:
         )
         self.db.add(run)
         self.db.flush()
-        for revision, binding in chosen:
-            self.db.add(
-                RunItem(
-                    project_id=self.pid,
-                    run_id=run.id,
-                    case_id=revision.case_id,
-                    case_revision_id=revision.id,
-                    binding_id=binding.id,
-                    priority=revision.priority,
-                )
+        items = [
+            RunItem(
+                project_id=self.pid,
+                run_id=run.id,
+                case_id=revision.case_id,
+                case_revision_id=revision.id,
+                binding_id=binding.id,
+                priority=revision.priority,
             )
+            for revision, binding in chosen
+        ]
+        self.db.add_all(items)
+        self.db.flush()
+        RunCoverage(self.scope).snapshot(run.id, data.requirement_revision_ids, items)
         self.db.add(RunJob(project_id=self.pid, run_id=run.id))
         result = {
             "id": str(run.id),
@@ -422,10 +426,13 @@ class Execution:
     def summary(self, run):
         counts = dict.fromkeys(OUTCOMES, 0)
         critical = []
+        items_with_verdict = []
         for item in self.db.scalars(self.items(run.id).order_by(RunItem.id)):
             result = self.item_out(item)
             status = result["status"]
             counts[status] += 1
+            if status in {"passed", "failed"}:
+                items_with_verdict.append(item.id)
             if item.priority == "critical" and status in {"failed", "errored"}:
                 critical.append(result)
         verdicts = counts["passed"] + counts["failed"]
@@ -435,8 +442,7 @@ class Execution:
             "counts": counts,
             "pass_rate": counts["passed"] / verdicts if verdicts else None,
             "failure_rate": counts["failed"] / verdicts if verdicts else None,
-            "required_coverage": None,
-            "exercised_coverage": None,
+            **RunCoverage(self.scope).metrics(run.id, items_with_verdict),
             "critical_failures": critical,
         }
 

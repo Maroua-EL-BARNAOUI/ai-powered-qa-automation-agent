@@ -13,6 +13,7 @@ from qa_agent.persistence.models import (
     TestStep,
     now,
 )
+from qa_agent.persistence.requirement_models import Criterion, CriterionLink, GenerationWorkflow
 
 
 class Catalog:
@@ -98,11 +99,22 @@ class Catalog:
     def case_by_key(self, key):
         return self.db.scalar(select(Case).where(Case.project_id == self.pid, Case.key == key))
 
-    def save_case(self, key, feature_id, content, *, origin="manual", existing=None):
+    def save_case(
+        self,
+        key,
+        feature_id,
+        content,
+        *,
+        origin="manual",
+        existing=None,
+        criterion_ids=None,
+        provenance=None,
+    ):
         feature = self.scope.get(Feature, feature_id)
         if feature.archived_at is not None:
             raise conflict("feature_archived", "Select an active feature.")
         case = existing
+        previous = None
         if case is None:
             if self.case_by_key(key) is not None:
                 raise conflict("duplicate_key", "This case key already exists in the project.")
@@ -113,8 +125,24 @@ class Catalog:
         else:
             if case.archived_at is not None:
                 raise conflict("case_archived", "Restore the case before adding a revision.")
-            number = self.latest(case.id).revision_number + 1
+            previous = self.latest(case.id)
+            number = previous.revision_number + 1
             case.edit_version += 1
+        if provenance is None and previous is not None:
+            provenance = {
+                "generation_workflow_id": previous.generation_workflow_id,
+                "source_requirement_revision_id": previous.source_requirement_revision_id,
+                "source_quote": previous.source_quote,
+            }
+        selected_criteria = (
+            criterion_ids if criterion_ids is not None else getattr(content, "criterion_ids", None)
+        )
+        if selected_criteria is None:
+            selected_criteria = self.criterion_ids(previous.id) if previous else []
+        if len(set(selected_criteria)) != len(selected_criteria):
+            raise conflict("duplicate_criterion", "Include each criterion once.")
+        for criterion_id in selected_criteria:
+            self.scope.get(Criterion, criterion_id)
         revision = Revision(
             project_id=self.pid,
             case_id=case.id,
@@ -122,10 +150,21 @@ class Catalog:
             revision_number=number,
             author_id=self.scope.user_id,
             origin=origin,
-            **content.model_dump(mode="json", exclude={"steps", "feature_id", "key"}),
+            **(provenance or {}),
+            **content.model_dump(
+                mode="json", exclude={"steps", "feature_id", "key", "criterion_ids"}
+            ),
         )
         self.db.add(revision)
         self.db.flush()
+        self.db.add_all(
+            [
+                CriterionLink(
+                    project_id=self.pid, criterion_id=criterion_id, case_revision_id=revision.id
+                )
+                for criterion_id in selected_criteria
+            ]
+        )
         for position, step in enumerate(content.steps, 1):
             self.db.add(
                 TestStep(
@@ -212,7 +251,45 @@ class Catalog:
         review.edit_version += 1
         case.edit_version += 1
         self.scope.audit("review.decided", review.id, decision=decision)
+        if revision.generation_workflow_id:
+            self._finish_generation_review(revision.generation_workflow_id)
         return review
+
+    def _finish_generation_review(self, workflow_id):
+        workflow = self.scope.get(GenerationWorkflow, workflow_id)
+        if workflow.state != "awaiting_review":
+            return
+        revisions = self.db.scalars(
+            select(Revision)
+            .where(
+                Revision.project_id == self.pid,
+                Revision.generation_workflow_id == workflow_id,
+            )
+            .order_by(Revision.case_id, Revision.revision_number.desc())
+        ).all()
+        latest = {}
+        for item in revisions:
+            latest.setdefault(item.case_id, item.id)
+        reviewed = self.db.scalars(
+            select(Review.case_revision_id).where(
+                Review.project_id == self.pid,
+                Review.case_revision_id.in_(latest.values()),
+                Review.state.in_([ReviewState.APPROVED, ReviewState.REJECTED]),
+            )
+        ).all()
+        if latest and len(reviewed) == len(latest):
+            workflow.state, workflow.pause_id = "completed", None
+            self.scope.audit("generation.review_completed", workflow_id)
+
+    def criterion_ids(self, revision_id):
+        return self.db.scalars(
+            select(CriterionLink.criterion_id)
+            .where(
+                CriterionLink.project_id == self.pid,
+                CriterionLink.case_revision_id == revision_id,
+            )
+            .order_by(CriterionLink.criterion_id)
+        ).all()
 
     def case_summary(self, case):
         latest = self.latest(case.id)
@@ -268,6 +345,10 @@ class Catalog:
             "priority": revision.priority,
             "category": revision.category,
             "origin": revision.origin,
+            "criterion_ids": self.criterion_ids(revision.id),
+            "generation_workflow_id": revision.generation_workflow_id,
+            "source_requirement_revision_id": revision.source_requirement_revision_id,
+            "source_quote": revision.source_quote,
             "author_id": revision.author_id,
             "created_at": revision.created_at,
             "steps": [

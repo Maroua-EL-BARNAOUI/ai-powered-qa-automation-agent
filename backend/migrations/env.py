@@ -3,7 +3,10 @@ import os
 from alembic import context
 from sqlalchemy import create_engine
 
-from qa_agent.persistence import execution_models  # noqa: F401
+from qa_agent.persistence import (
+    execution_models,  # noqa: F401
+    requirement_models,  # noqa: F401
+)
 from qa_agent.persistence.models import Base
 
 database_url = os.environ.get("QA_DATABASE_URL")

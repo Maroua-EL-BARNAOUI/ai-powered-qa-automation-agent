@@ -79,6 +79,7 @@ class GroupOut(Model):
 
 class RevisionCreate(CaseContent):
     feature_id: UUID
+    criterion_ids: list[UUID] | None = Field(default=None, max_length=25)
 
 
 class CaseCreate(RevisionCreate):
@@ -119,7 +120,11 @@ class RevisionOut(Model):
     expected_result: str
     priority: Priority
     category: Category
-    origin: Literal["manual", "import"]
+    origin: Literal["manual", "import", "generated"]
+    criterion_ids: list[UUID]
+    generation_workflow_id: UUID | None
+    source_requirement_revision_id: UUID | None
+    source_quote: str | None
     author_id: UUID
     created_at: datetime
     steps: list[StepOut]

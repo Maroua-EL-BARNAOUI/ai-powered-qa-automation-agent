@@ -125,7 +125,13 @@ class Revision(Scoped, Base):
         scoped("test_cases", "case_id", name="fk_revision_case"),
         scoped("features", "feature_id", name="fk_revision_feature"),
         CheckConstraint("revision_number > 0", name="ck_revision_number"),
-        CheckConstraint("origin IN ('manual', 'import')", name="ck_revision_origin"),
+        CheckConstraint("origin IN ('manual', 'import', 'generated')", name="ck_revision_origin"),
+        scoped("workflow_instances", "generation_workflow_id", name="fk_revision_generation"),
+        scoped(
+            "requirement_revisions",
+            "source_requirement_revision_id",
+            name="fk_revision_source_requirement",
+        ),
         allowed("priority", Priority, "ck_priority"),
         allowed("category", Category, "ck_category"),
     )
@@ -140,6 +146,9 @@ class Revision(Scoped, Base):
     category: Mapped[str] = mapped_column(String(12))
     author_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     origin: Mapped[str] = mapped_column(String(12))
+    generation_workflow_id: Mapped[UUID | None]
+    source_requirement_revision_id: Mapped[UUID | None]
+    source_quote: Mapped[str | None] = mapped_column(Text)
 
 
 class TestStep(Scoped, Base):

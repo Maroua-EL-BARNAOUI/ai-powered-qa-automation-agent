@@ -87,6 +87,7 @@ class RunItem(Scoped, Base):
     __tablename__ = "run_items"
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_run_item_scope"),
+        UniqueConstraint("project_id", "run_id", "id", name="uq_run_item_run_scope"),
         UniqueConstraint("run_id", "case_id", name="uq_run_case"),
         scoped("runs", "run_id", name="fk_run_item_run"),
         ForeignKeyConstraint(
@@ -189,3 +190,41 @@ class RunJob(Scoped, Base):
     state: Mapped[str] = mapped_column(String(12), default="queued")
     lease_generation: Mapped[int] = mapped_column(default=0)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RunCriterion(Scoped, Base):
+    __tablename__ = "run_coverage_baseline"
+    __table_args__ = (
+        UniqueConstraint("project_id", "run_id", "criterion_id", name="uq_run_criterion_scope"),
+        scoped("runs", "run_id", name="fk_baseline_run"),
+        scoped("acceptance_criteria", "criterion_id", name="fk_baseline_criterion"),
+    )
+
+    run_id: Mapped[UUID]
+    criterion_id: Mapped[UUID]
+    design_covered: Mapped[bool]
+
+
+class RunItemCriterion(Scoped, Base):
+    __tablename__ = "run_item_criteria"
+    __table_args__ = (
+        UniqueConstraint("run_item_id", "criterion_id", name="uq_run_item_criterion"),
+        ForeignKeyConstraint(
+            ["project_id", "run_id", "run_item_id"],
+            ["run_items.project_id", "run_items.run_id", "run_items.id"],
+            name="fk_item_criterion_item",
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "run_id", "criterion_id"],
+            [
+                "run_coverage_baseline.project_id",
+                "run_coverage_baseline.run_id",
+                "run_coverage_baseline.criterion_id",
+            ],
+            name="fk_item_criterion_baseline",
+        ),
+    )
+
+    run_id: Mapped[UUID]
+    run_item_id: Mapped[UUID]
+    criterion_id: Mapped[UUID]

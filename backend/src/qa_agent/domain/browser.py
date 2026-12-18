@@ -103,7 +103,7 @@ class RunRequest(Model):
     environment_id: UUID
     suite_id: UUID | None = None
     items: list[RunSelection] | None = Field(default=None, min_length=1, max_length=25)
-    requirement_revision_ids: list[UUID] = Field(default_factory=list, max_length=0)
+    requirement_revision_ids: list[UUID] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def one_selection(self):

@@ -66,8 +66,11 @@ class SummaryOut(Model):
     counts: dict[str, int]
     pass_rate: float | None
     failure_rate: float | None
-    required_coverage: None
-    exercised_coverage: None
+    required_coverage: float | None
+    exercised_coverage: float | None
+    coverage_scope_size: int
+    design_covered_count: int
+    exercised_criteria_count: int
     critical_failures: list[ItemOut]
 
 
