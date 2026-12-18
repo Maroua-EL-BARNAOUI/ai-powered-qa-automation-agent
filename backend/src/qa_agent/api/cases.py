@@ -18,6 +18,7 @@ from qa_agent.api.schemas import (
 )
 from qa_agent.application.catalog import Catalog
 from qa_agent.application.common import etag, require_version
+from qa_agent.application.execution import Execution
 from qa_agent.domain.catalog import EDITORS, Priority, ReviewState
 from qa_agent.persistence.models import Case, Review, Revision, Suite
 
@@ -135,8 +136,8 @@ def remove_suite_case(suite_id: UUID, case_id: UUID, scope: Scope):
 def review_out(item):
     return ReviewOut(
         id=item.id,
-        target_type="case_revision",
-        target_id=item.case_revision_id,
+        target_type="automation_binding" if item.automation_binding_id else "case_revision",
+        target_id=item.automation_binding_id or item.case_revision_id,
         state=item.state,
         requested_by=item.requested_by,
         decided_by=item.decided_by,
@@ -156,7 +157,10 @@ def list_reviews(scope: Scope, page: Paging, state: ReviewState | None = None):
 
 @router.post("/reviews", response_model=ReviewOut, status_code=201)
 def request_review(data: ReviewCreate, scope: Scope, response: Response):
-    review = Catalog(scope).request_review(data.target_id)
+    if data.target_type == "automation_binding":
+        review = Execution(scope).binding_review_request(data.target_id)
+    else:
+        review = Catalog(scope).request_review(data.target_id)
     response.headers["Location"] = f"/api/v1/projects/{scope.project_id}/reviews/{review.id}"
     response.headers["ETag"] = etag(review)
     return review_out(review)
@@ -178,6 +182,6 @@ def decide_review(
     response: Response,
     if_match: IfMatch = None,
 ):
-    review = Catalog(scope).decide_review(review_id, data.decision, data.rationale, if_match)
+    review = Execution(scope).decide_review(review_id, data.decision, data.rationale, if_match)
     response.headers["ETag"] = etag(review)
     return review_out(review)

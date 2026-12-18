@@ -120,6 +120,7 @@ class Revision(Scoped, Base):
     __tablename__ = "test_case_revisions"
     __table_args__ = (
         UniqueConstraint("project_id", "id", name="uq_revision_scope"),
+        UniqueConstraint("project_id", "case_id", "id", name="uq_revision_case_scope"),
         UniqueConstraint("case_id", "revision_number", name="uq_case_revision"),
         scoped("test_cases", "case_id", name="fk_revision_case"),
         scoped("features", "feature_id", name="fk_revision_feature"),
@@ -172,7 +173,13 @@ class Review(Scoped, Base):
     __tablename__ = "reviews"
     __table_args__ = (
         UniqueConstraint("case_revision_id", name="uq_review_revision"),
+        UniqueConstraint("automation_binding_id", name="uq_review_binding"),
         scoped("test_case_revisions", "case_revision_id", name="fk_review_revision"),
+        scoped("automation_bindings", "automation_binding_id", name="fk_review_binding"),
+        CheckConstraint(
+            "(case_revision_id IS NULL) <> (automation_binding_id IS NULL)",
+            name="ck_review_single_target",
+        ),
         allowed("state", ReviewState, "ck_review_state"),
         CheckConstraint(
             "(state = 'pending' AND decided_by IS NULL AND decided_at IS NULL)"
@@ -182,7 +189,8 @@ class Review(Scoped, Base):
         Index("ix_reviews_project_state", "project_id", "state", "id"),
     )
 
-    case_revision_id: Mapped[UUID]
+    case_revision_id: Mapped[UUID | None]
+    automation_binding_id: Mapped[UUID | None]
     requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     state: Mapped[str] = mapped_column(String(12), default=ReviewState.PENDING.value)
     decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))

@@ -126,7 +126,7 @@ class RevisionOut(Model):
 
 
 class ReviewCreate(Model):
-    target_type: Literal["case_revision"]
+    target_type: Literal["case_revision", "automation_binding"]
     target_id: UUID
 
 
@@ -137,7 +137,7 @@ class ReviewDecision(Model):
 
 class ReviewOut(Model):
     id: UUID
-    target_type: Literal["case_revision"]
+    target_type: Literal["case_revision", "automation_binding"]
     target_id: UUID
     state: Literal["pending", "approved", "rejected"]
     requested_by: UUID

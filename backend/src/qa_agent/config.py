@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +14,13 @@ class Settings(BaseSettings):
     oidc_audience: str = Field(min_length=1)
     oidc_jwks_url: AnyHttpUrl
     oidc_operator_subjects: frozenset[str] = frozenset()
+    demo_port: int = Field(default=8765, ge=1024, le=65535)
+    artifact_dir: Path = Path(".local/evidence")
+
+    @property
+    def demo_origin(self) -> str:
+        return f"http://127.0.0.1:{self.demo_port}"
+
     @field_validator("oidc_issuer", "oidc_jwks_url", mode="before")
     @classmethod
     def validate_identity_url(cls, value: str) -> str:

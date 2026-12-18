@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 
-from qa_agent.api import cases, imports, projects
+from qa_agent.api import cases, execution, imports, projects
 from qa_agent.api.schemas import ProblemOut
 from qa_agent.application.imports import MAX_BYTES
 from qa_agent.config import Settings
@@ -99,6 +99,7 @@ def create_app(settings: Settings | None = None, verifier: TokenVerifier | None 
     app = FastAPI(title="AI-Powered QA Automation Agent API", version="0.1.0", lifespan=lifespan)
     app.state.sessions = sessions
     app.state.verifier = verifier or OidcVerifier(settings)
+    app.state.settings = settings
     app.add_middleware(RequestBodyLimit, limit=MAX_BYTES + 1024 * 1024)
 
     @app.middleware("http")
@@ -189,7 +190,7 @@ def create_app(settings: Settings | None = None, verifier: TokenVerifier | None 
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return {"status": "ready"}
 
-    for router in (projects.router, cases.router, imports.router):
+    for router in (projects.router, cases.router, imports.router, execution.router):
         app.include_router(router, prefix="/api/v1")
 
     def openapi():
