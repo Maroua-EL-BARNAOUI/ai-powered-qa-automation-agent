@@ -1,0 +1,7 @@
+key,feature_key,suite_key,description,preconditions,steps,expected_result,priority,category
+CART-QTY-01,CART,REGRESSION,Accept the minimum cart quantity,One line item saved at quantity 2,"Set quantity to 1.
+Save the cart and reload.",Quantity is 1 after reload.,high,boundary
+CART-QTY-05,CART,REGRESSION,Accept the maximum cart quantity,One line item saved at quantity 2 and five units in stock,"Set quantity to 5.
+Save the cart and reload.",Quantity is 5 after reload.,high,boundary
+CART-QTY-06,CART,REGRESSION,Reject a quantity above the maximum,One line item saved at quantity 2,"Set quantity to 6.
+Save the cart and reload.",The validation message appears and the saved quantity remains 2.,high,negative

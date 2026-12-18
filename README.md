@@ -4,9 +4,13 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-The requirements, architecture, database design, and API contracts are defined. Backend implementation is the next phase.
+The backend supports OIDC access tokens, project-scoped roles, versioned test cases, reviews, and CSV/XLSX imports.
 
-## Planned capabilities
+## Run the backend
+
+Follow the [backend setup and API walkthrough](docs/phase-3-backend.md) and import the [sample cart cases](examples/cart-import.csv).
+
+## Platform capabilities
 
 - Manage versioned test cases and import CSV or XLSX files with a validation preview.
 - Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review.
