@@ -157,6 +157,23 @@ def new_revision(
     return revision_out(revision)
 
 
+@router.get(
+    "/jira-drafts/{draft_id}/revisions/{revision_id}/submission", response_model=JiraResult | None
+)
+def read_draft_submission(draft_id: UUID, revision_id: UUID, scope: Scope):
+    scope.require()
+    revision = scope.get(JiraDraftRevision, revision_id)
+    if revision.draft_id != draft_id:
+        raise missing()
+    row = scope.db.scalar(
+        select(JiraSubmission).where(
+            JiraSubmission.project_id == scope.project_id,
+            JiraSubmission.draft_revision_id == revision.id,
+        )
+    )
+    return Jira(scope).result(row) if row is not None else None
+
+
 @router.post(
     "/jira-drafts/{draft_id}/revisions/{revision_id}/submission",
     status_code=202,

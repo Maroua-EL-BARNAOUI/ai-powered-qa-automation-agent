@@ -13,13 +13,23 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 
-from qa_agent.api import browser_sessions, cases, dashboard, execution, imports, jira, knowledge, projects, requirements
+from qa_agent.api import (
+    browser_sessions,
+    cases,
+    dashboard,
+    execution,
+    imports,
+    jira,
+    knowledge,
+    projects,
+    requirements,
+)
 from qa_agent.api.schemas import ProblemOut
 from qa_agent.application.imports import MAX_BYTES
 from qa_agent.config import Settings
 from qa_agent.domain.errors import Problem
-from qa_agent.integrations.identity import OidcVerifier, TokenVerifier
 from qa_agent.integrations.browser_oidc import BrowserOidc
+from qa_agent.integrations.identity import OidcVerifier, TokenVerifier
 from qa_agent.integrations.jira_cloud import JiraCloud
 from qa_agent.persistence.database import create_sessions
 from qa_agent.persistence.models import Project
