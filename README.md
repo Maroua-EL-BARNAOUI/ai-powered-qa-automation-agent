@@ -4,7 +4,7 @@ A QA platform designed to turn requirements into reviewable test cases, execute 
 
 ## Project status
 
-The backend supports authenticated project access, versioned cases, CSV/XLSX imports, approved Chromium runs, and structured test generation. ChromaDB and LangGraph support scoped retrieval and evidence-backed reporting. Phase 7 adds authenticated MCP tools and human-approved Jira Cloud submissions. The React dashboard is the next phase.
+The platform supports authenticated project access, versioned cases, CSV/XLSX imports, approved Chromium runs, and structured test generation. ChromaDB and LangGraph support scoped retrieval and evidence-backed reporting. The React dashboard brings review, execution, investigation, and reporting into a project workspace.
 
 ## Run the backend
 
@@ -18,10 +18,16 @@ Follow the [Phase 6 knowledge and reporting guide](docs/phase-6-knowledge-workfl
 
 Follow the [Phase 7 MCP and Jira guide](docs/phase-7-mcp-jira.md) to configure access scopes and submit a human-approved bug.
 
+Follow the [Phase 8 dashboard guide](docs/phase-8-dashboard.md) to configure browser sign-in and run the React workspace.
+
+## Dashboard preview
+
+![Project overview after an approved Chromium test passed on the demo shopping cart](docs/images/dashboard.png)
+
 ## Platform capabilities
 
-- Manage versioned test cases and import CSV or XLSX files with a validation preview. Available in the API.
-- Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review. Available through the generation API.
+- Manage versioned test cases and import CSV or XLSX files with a validation preview.
+- Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review.
 - Run approved tests in Playwright and preserve assertions, timings, browser logs, screenshots, and traces. Available for the demo target.
 - Suggest causes for failures using recorded evidence and cite relevant project documents.
 - Export execution summaries, failure rates, and requirements coverage as HTML or PDF.
@@ -29,7 +35,7 @@ Follow the [Phase 7 MCP and Jira guide](docs/phase-7-mcp-jira.md) to configure a
 
 ## Architecture
 
-FastAPI and the MCP server share Python application services and project permissions. PostgreSQL stores authoritative records and queues durable jobs. A worker coordinates LangGraph workflows, retrieves context from ChromaDB, and dispatches approved tests to an isolated Playwright runner. React provides the planned review and reporting interface.
+FastAPI and the MCP server share Python application services and project permissions. PostgreSQL stores authoritative records and queues durable jobs. A worker coordinates LangGraph workflows, retrieves context from ChromaDB, and dispatches approved tests to an isolated Playwright runner. React uses the same FastAPI contracts with an OIDC-backed browser session.
 
 The [Phase 1 architecture proposal](docs/phase-1-architecture.md) contains the system diagram, workflow gates, metric definitions, and delivery plan.
 
@@ -37,4 +43,4 @@ The [Phase 2 data model and repository design](docs/phase-2-data-and-layout.md) 
 
 ## Example workflow
 
-A shopping-cart requirement allows quantities from 1 through 5. The included CSV contains cases for quantities 1, 5, and 6. After importing the cases, approve a case revision and its automation binding. Queue the case in Chromium and inspect the results and evidence through the API.
+A shopping-cart requirement allows quantities from 1 through 5. The included CSV contains cases for quantities 1, 5, and 6. After importing the cases, approve a case revision and its automation binding. Queue the case in Chromium and inspect the results and evidence in the dashboard.
