@@ -184,6 +184,23 @@ def read_review(review_id: UUID, scope: Scope, response: Response):
     return review_out(review)
 
 
+@router.get("/reviews/{review_id}/target")
+def review_target(review_id: UUID, scope: Scope):
+    from qa_agent.persistence.execution_models import Binding
+    from qa_agent.persistence.jira_models import JiraDraftRevision
+
+    scope.require()
+    entry = scope.get(Review, review_id)
+    if entry.jira_draft_revision_id:
+        revision = scope.get(JiraDraftRevision, entry.jira_draft_revision_id)
+        return {"id": revision.id, "destination": revision.destination,
+                "fields": revision.fields, "payload_sha256": revision.payload_sha256}
+    if entry.automation_binding_id:
+        return Execution(scope).binding_out(scope.get(Binding, entry.automation_binding_id))
+    revision = scope.get(Revision, entry.case_revision_id)
+    return Catalog(scope).revision(revision.case_id, revision.id)
+
+
 @router.patch("/reviews/{review_id}", response_model=ReviewOut)
 def decide_review(
     review_id: UUID,

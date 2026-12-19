@@ -13,12 +13,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 
-from qa_agent.api import cases, execution, imports, jira, knowledge, projects, requirements
+from qa_agent.api import browser_sessions, cases, dashboard, execution, imports, jira, knowledge, projects, requirements
 from qa_agent.api.schemas import ProblemOut
 from qa_agent.application.imports import MAX_BYTES
 from qa_agent.config import Settings
 from qa_agent.domain.errors import Problem
 from qa_agent.integrations.identity import OidcVerifier, TokenVerifier
+from qa_agent.integrations.browser_oidc import BrowserOidc
 from qa_agent.integrations.jira_cloud import JiraCloud
 from qa_agent.persistence.database import create_sessions
 from qa_agent.persistence.models import Project
@@ -92,6 +93,8 @@ def create_app(
     settings = settings or Settings()
     sessions = create_sessions(settings.database_url.get_secret_value())
     jira_cloud = jira_cloud or JiraCloud(settings.jira_sites)
+    verifier = verifier or OidcVerifier(settings)
+    browser_oidc = BrowserOidc(settings, sessions, verifier)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -100,10 +103,12 @@ def create_app(
         finally:
             sessions.kw["bind"].dispose()
             jira_cloud.close()
+            browser_oidc.http.close()
 
     app = FastAPI(title="AI-Powered QA Automation Agent API", version="0.1.0", lifespan=lifespan)
     app.state.sessions = sessions
-    app.state.verifier = verifier or OidcVerifier(settings)
+    app.state.verifier = verifier
+    app.state.browser_oidc = browser_oidc
     app.state.settings = settings
     app.state.jira_cloud = jira_cloud
     app.add_middleware(RequestBodyLimit, limit=MAX_BYTES + 1024 * 1024)
@@ -204,6 +209,8 @@ def create_app(
         requirements.router,
         knowledge.router,
         jira.router,
+        browser_sessions.router,
+        dashboard.router,
     ):
         app.include_router(router, prefix="/api/v1")
 

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from qa_agent.application.common import ProjectAccess, resolve_user
 from qa_agent.domain.errors import Problem
 from qa_agent.domain.identity import Identity
+from qa_agent.integrations.browser_oidc import SESSION_COOKIE
 from qa_agent.integrations.identity import invalid_token
 from qa_agent.persistence.models import User
 
@@ -39,7 +40,16 @@ def authenticated(
     db: Db,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ):
-    if credentials is None or len(credentials.credentials) > 8192:
+    if credentials is None:
+        controller = request.app.state.browser_oidc
+        result = controller.read(db, request.cookies.get(SESSION_COOKIE))
+        if result is None:
+            raise invalid_token()
+        user, browser_session = result
+        controller.protect(request, browser_session)
+        operator = user.subject in controller.settings.oidc_operator_subjects
+        return Actor(Identity(user.issuer, user.subject, user.display_name, operator), user)
+    if len(credentials.credentials) > 8192:
         raise invalid_token()
     identity = request.app.state.verifier.verify(credentials.credentials)
     return Actor(identity, resolve_user(db, identity))

@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import create_engine
 
 from qa_agent.persistence import (
+    browser_models,  # noqa: F401
     execution_models,  # noqa: F401
     jira_models,  # noqa: F401
     knowledge_models,  # noqa: F401

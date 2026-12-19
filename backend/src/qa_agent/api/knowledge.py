@@ -170,6 +170,13 @@ def report_out(report):
     }
 
 
+@router.get("/reports", response_model=Page[dict])
+def project_reports(scope: Scope, page: Paging):
+    scope.require()
+    query = select(RunReport).where(RunReport.project_id == scope.project_id)
+    return page.apply(scope.db, query, RunReport.id, report_out)
+
+
 @router.get("/runs/{run_id}/reports", response_model=Page[dict])
 def reports(run_id: UUID, scope: Scope, page: Paging):
     scope.require()

@@ -222,6 +222,7 @@ class Requirements:
                 }
         return {
             "id": workflow.id,
+            "requirement_id": self.scope.get(RequirementRevision, workflow.requirement_revision_id).requirement_id,
             "requirement_revision_id": workflow.requirement_revision_id,
             "state": workflow.state,
             "pause_id": workflow.pause_id,

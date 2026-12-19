@@ -70,6 +70,7 @@ class DraftReference(Model):
 
 class WorkflowOut(Model):
     id: UUID
+    requirement_id: UUID
     requirement_revision_id: UUID
     state: str
     pause_id: UUID | None
@@ -157,6 +158,13 @@ def queue_generation(
     result = Requirements(scope).generation(data, idempotency_key)
     response.headers["Location"] = result["status_url"]
     return result
+
+
+@router.get("/workflows", response_model=Page[WorkflowOut])
+def list_workflows(scope: Scope, page: Paging):
+    scope.require()
+    query = select(GenerationWorkflow).where(GenerationWorkflow.project_id == scope.project_id)
+    return page.apply(scope.db, query, GenerationWorkflow.id, Requirements(scope).workflow_out)
 
 
 @router.get("/workflows/{workflow_id}", response_model=WorkflowOut)
