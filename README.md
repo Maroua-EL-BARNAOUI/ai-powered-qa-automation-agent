@@ -1,48 +1,99 @@
 # AI-Powered QA Automation Agent
 
-A QA platform designed to turn requirements into reviewable test cases, execute approved browser checks, and connect test failures to the evidence a QA engineer needs to investigate them.
+A QA workspace that takes a requirement from draft to review, runs approved browser tests, and connects failures to the evidence a QA engineer needs to investigate them.
 
-## Project status
+The platform combines **FastAPI, React, Playwright, LangGraph, PostgreSQL, ChromaDB, and MCP**. Human approval controls which test revisions and automation bindings can run and which Jira drafts can be submitted.
 
-The platform supports authenticated project access, versioned cases, CSV/XLSX imports, approved Chromium runs, and structured test generation. ChromaDB and LangGraph support scoped retrieval and evidence-backed reporting. The React dashboard brings review, execution, investigation, and reporting into a project workspace.
+![QA dashboard showing a completed Chromium run on the demo shopping cart](docs/images/dashboard.png)
 
-## Run the backend
+## Quick start with Docker
 
-Follow the [Phase 3 setup and API walkthrough](docs/phase-3-backend.md) to configure PostgreSQL and OIDC, apply the migration, start the API, and import the [sample shopping-cart cases](examples/cart-import.csv).
+Use Docker Desktop in Linux container mode or Docker Engine with Compose. Copy the example to .env.compose. Generate **two separate** hexadecimal passwords and set QA_POSTGRES_ADMIN_PASSWORD and QA_POSTGRES_PASSWORD in that local file. See the [deployment guide](docs/phase-9-deployment.md#start-the-stack) for PowerShell and password-generation commands.
 
-Follow the [Phase 4 browser execution guide](docs/phase-4-browser-execution.md) to start the demo target and worker and run an approved test in Chromium.
+```bash
+cp .env.compose.example .env.compose
+# Fill .env.compose before running Compose.
+docker compose --env-file .env.compose up -d --build --wait --wait-timeout 150
+```
 
-Follow the [Phase 5 generation guide](docs/phase-5-test-generation.md) to configure the generation worker, submit a requirement, resolve ambiguity, and review model-generated drafts.
+Open [the dashboard](http://127.0.0.1:8080). Register an OpenID Connect client with the exact callback http://127.0.0.1:8080/api/v1/session/callback, then set the issuer, JWKS URL, API audience, client ID, and authorized operator subjects. The example identity settings let you check readiness and view the sign-in screen. See the [browser sign-in guide](docs/phase-8-dashboard.md#start-locally).
 
-Follow the [Phase 6 knowledge and reporting guide](docs/phase-6-knowledge-workflows.md) to index project sources, investigate failures, and export reports.
+For separate Python and React development processes, follow the [backend walkthrough](docs/phase-3-backend.md) and the [dashboard guide](docs/phase-8-dashboard.md).
 
-Follow the [Phase 7 MCP and Jira guide](docs/phase-7-mcp-jira.md) to configure access scopes and submit a human-approved bug.
+## Try the shopping-cart workflow
 
-Follow the [Phase 8 dashboard guide](docs/phase-8-dashboard.md) to configure browser sign-in and run the React workspace.
+1. Sign in as a project operator, create a project, then create the feature CART and the suite REGRESSION under **Test cases**.
+2. Import [cart-import.csv](examples/cart-import.csv). The three cases exercise quantities 1, 5, and 6 against the rule that quantities must be between 1 and 5.
+3. Open CART-QTY-01 and request review of its current revision. After approval, add [the minimum-quantity browser binding](examples/cart-minimum-binding.json) through **New binding** and approve that binding separately.
+4. Under **Test runs**, create a demo environment and queue CART-QTY-01 with the approved binding. Open the attempt to inspect assertions, timings, and the captured browser artifacts.
+5. Open or generate the execution report and request an HTML or PDF export. The [reporting guide](docs/phase-6-knowledge-workflows.md) covers logs, findings, citations, and exports.
 
-Follow the [Phase 9 deployment guide](docs/phase-9-deployment.md) to start the stack with Docker Compose, run the verification checks, and publish versioned images.
+<details>
+<summary>View a PDF report from a failed demo run</summary>
 
-## Dashboard preview
+This export records a quantity assertion mismatch. It shows the failure, linked evidence, a cited requirement, and a finding awaiting review.
 
-![Project overview after an approved Chromium test passed on the demo shopping cart](docs/images/dashboard.png)
+![PDF execution report showing a failed assertion, an undetermined finding, and its recorded evidence](docs/images/execution-report.png)
 
-## Platform capabilities
+</details>
 
-- Manage versioned test cases and import CSV or XLSX files with a validation preview.
-- Draft positive, negative, boundary, and edge cases from requirements and surface questions for QA review.
-- Run approved tests in Playwright and preserve assertions, timings, browser logs, screenshots, and traces. Available for the demo target.
-- Suggest causes for failures using recorded evidence and cite relevant project documents.
-- Export execution summaries, failure rates, and requirements coverage as HTML or PDF.
-- Publish reviewed bug reports to Jira Cloud via an authenticated, approval-gated MCP tool.
+To try generation, enable the generation profile with your model configuration and use [the example cart requirement](examples/cart-llm-requirement.json) and [knowledge source](examples/cart-knowledge.md). Review clarification questions and generated drafts before using the cases. See the [generation guide](docs/phase-5-test-generation.md) and [knowledge guide](docs/phase-6-knowledge-workflows.md).
 
 ## Architecture
 
-FastAPI and the MCP server share Python application services and project permissions. PostgreSQL stores authoritative records and queues durable jobs. A worker coordinates LangGraph workflows, retrieves context from ChromaDB, and dispatches approved tests to an isolated Playwright runner. React uses the same FastAPI contracts with an OIDC-backed browser session.
+```mermaid
+flowchart LR
+    Browser["React dashboard"] --> API["FastAPI"]
+    Client["MCP client"] --> MCP["MCP server"]
+    API --> DB[("PostgreSQL")]
+    MCP --> DB
+    DB <--> Workers["LangGraph workflows and workers"]
+    Workers <--> Index[("ChromaDB")]
+    Workers --> Runner["Sandboxed Playwright"]
+    Runner --> Cart["Local cart demo"]
+    Workers --> Evidence[("Evidence storage")]
+    Evidence --> API
+```
 
-The [Phase 1 architecture proposal](docs/phase-1-architecture.md) contains the system diagram, workflow gates, metric definitions, and delivery plan.
+FastAPI and MCP share project-scoped application services. PostgreSQL stores revisions, approvals, jobs, and outcomes. Workers consume durable jobs, apply the relevant workflow, and persist the result. See the [system architecture](docs/architecture.md) for the deployment boundaries, agent responsibilities, and transitions.
 
-The [Phase 2 data model and repository design](docs/phase-2-data-and-layout.md) defines database tables and transaction boundaries. The [Phase 2 REST and MCP contracts](docs/phase-2-api-contracts.md) specify routes, permissions, and example requests.
+| Capability | Supported workflow |
+| --- | --- |
+| Case management | Version cases and organize them by feature and suite. Preview and validate CSV/XLSX imports before committing. |
+| Requirement analysis and generation | Record acceptance criteria, pause on blocking questions, and review structured positive, negative, boundary, and edge cases. |
+| Browser execution | Run approved revisions and bindings against the registered cart in Chromium. Inspect steps, failures, screenshots when captured, logs, and traces. |
+| Retrieval and failure analysis | Index project sources, retrieve relevant passages, and review tentative diagnoses tied to observed evidence and citations. |
+| Reporting | Compare pass and failure rates, coverage of selected requirements, and critical failures. Export versioned snapshots as HTML or PDF. |
+| MCP and Jira Cloud | Read project-scoped cases, results, and Jira issues. Submit an approved bug draft using the revision reviewed by a human. |
 
-## Example workflow
+## Tests and delivery
 
-A shopping-cart requirement allows quantities from 1 through 5. The included CSV contains cases for quantities 1, 5, and 6. After importing the cases, approve a case revision and its automation binding. Queue the case in Chromium and inspect the results and evidence in the dashboard.
+Set QA_TEST_DATABASE_URL to an isolated PostgreSQL database with permission to create temporary test schemas. Run these commands from the repository root.
+
+```bash
+cd backend
+uv sync --locked --extra test
+uv run --no-sync playwright install chromium
+uv run --no-sync ruff check .
+uv run --no-sync pytest -q -ra
+```
+
+The [CI workflow](.github/workflows/ci.yml) verifies migrations, Python unit and integration tests, the React build, and the running Compose stack. The [release workflow](.github/workflows/release.yml) builds versioned images for GitHub Container Registry after validation on a release tag. See the [deployment guide](docs/phase-9-deployment.md#automated-verification) for the Compose smoke test and release commands.
+
+## Operating limits
+
+- The registered browser target is the local checkout fixture, with typed actions and a limited route set.
+- Coverage measures selected acceptance criteria and recorded verdicts. Pass and failure rates use passed and failed verdicts, with errors and other outcomes reported separately.
+- AI findings can remain undetermined. Source citations support the interpretation, while the attempt, logs, and artifacts record the observed behavior.
+- Use the provided local fixtures to verify the workflows. A live LLM, an identity provider, and Jira Cloud require their own configuration. Keep deployment credentials in environment variables or an external secret store.
+
+## Project map
+
+| Location | Contents |
+| --- | --- |
+| [backend/src/qa_agent](backend/src/qa_agent) | FastAPI and MCP adapters, application services, domain validation, persistence, workflow graphs, and browser execution |
+| [backend/tests](backend/tests) | Pytest unit and integration tests |
+| [frontend](frontend) | React dashboard |
+| [deploy](deploy) | Container images, reverse proxy, database initialization, and smoke test |
+| [examples](examples) | Shopping-cart fixture, import CSV, requirement, binding, and knowledge source |
+| [docs](docs) | Current architecture, setup and operations guides, and original phase design records |
