@@ -20,6 +20,8 @@ Follow the [Phase 7 MCP and Jira guide](docs/phase-7-mcp-jira.md) to configure a
 
 Follow the [Phase 8 dashboard guide](docs/phase-8-dashboard.md) to configure browser sign-in and run the React workspace.
 
+Follow the [Phase 9 deployment guide](docs/phase-9-deployment.md) to start the stack with Docker Compose, run the verification checks, and publish versioned images.
+
 ## Dashboard preview
 
 ![Project overview after an approved Chromium test passed on the demo shopping cart](docs/images/dashboard.png)
