@@ -72,7 +72,10 @@ export type Report = {
   id: string; run_id: string; version: number; state: string; error_code: string | null
   snapshot: { generated_at: string; summary: Summary; recommendations: { case_key: string; action: string }[] } | null
 }
-export type Export = { id: string; format: string; state: string; content_url: string; byte_size: number | null }
+export type Export = {
+  id: string; format: string; state: string; content_url: string
+  byte_size: number | null; error_code: string | null
+}
 export type JiraDraft = { id: string; attempt_id: string; latest_revision_id: string; summary: string }
 export type Submission = { id: string; state: string; issue_key: string | null; issue_url: string | null; error_code: string | null }
 export type ImportBatch = { id: string; file_name: string; state: string; row_count: number; error_count: number }
@@ -120,18 +123,17 @@ export async function versioned<T>(path: string) {
   return { data: await result.json() as T, etag: result.headers.get('ETag') }
 }
 
-export async function items<T>(path: string, maxPages = 5) {
+export async function items<T>(path: string) {
   const collected: T[] = []
   let cursor: string | null = null
-  for (let page = 0; page < maxPages; page++) {
+  do {
     const url = new URL(path, window.location.origin)
     if (!url.searchParams.has('limit')) url.searchParams.set('limit', '100')
     if (cursor) url.searchParams.set('cursor', cursor)
     const collection: Page<T> = await api<Page<T>>(url.pathname + url.search)
     collected.push(...collection.items)
     cursor = collection.next_cursor
-    if (!cursor) break
-  }
+  } while (cursor)
   return collected
 }
 

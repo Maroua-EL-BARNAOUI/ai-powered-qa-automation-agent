@@ -11,11 +11,15 @@ const groupChoices = (groups: Group[]) => groups.map(group => ({ value: group.id
 function CaseForm({ groups, revision, busy, onSubmit }: {
   groups: Group[]; revision?: CaseRevision; busy: boolean; onSubmit: (body: object) => void
 }) {
+  const [steps, setSteps] = useState(() => revision?.steps ?? [])
   return <Form onSubmit={form => onSubmit({
     ...(!revision && { key: field(form, 'key') }), feature_id: field(form, 'feature_id'), description: field(form, 'description'),
     preconditions: field(form, 'preconditions'), expected_result: field(form, 'expected_result'),
     priority: field(form, 'priority'), category: field(form, 'category'),
-    steps: cleanLines(form.get('steps')).map(instruction => ({ instruction })),
+    steps: revision ? steps.map(step => ({
+      instruction: field(form, `step-${step.position}`),
+      expected_result: field(form, `outcome-${step.position}`) || null,
+    })) : cleanLines(form.get('steps')).map(instruction => ({ instruction })),
   })}>
     {!revision && <Input name="key" title="Case ID" placeholder="CART-QTY-01" />}
     <Input name="description" title="Description" value={revision?.description} />
@@ -25,7 +29,19 @@ function CaseForm({ groups, revision, busy, onSubmit }: {
       <Select name="category" title="Category" value={revision?.category ?? 'positive'}
         options={choices(['positive', 'negative', 'boundary', 'edge', 'other'])} /></div>
     <Textarea name="preconditions" title="Preconditions" value={revision?.preconditions} required={false} />
-    <Textarea name="steps" title="Steps (one per line)" value={revision?.steps.map(step => step.instruction).join('\n')} />
+    {revision ? <div className="case-steps">
+      {steps.map((step, index) => <div className="form" key={step.position}>
+        <Textarea name={`step-${step.position}`} title={`Step ${index + 1}`} value={step.instruction} rows={2} />
+        <Textarea name={`outcome-${step.position}`} title={`Expected result for step ${index + 1}`}
+          value={step.expected_result ?? ''} required={false} rows={2} />
+        <button type="button" className="button text" disabled={steps.length === 1}
+          onClick={() => setSteps(current => current.filter(row => row.position !== step.position))}>Remove step {index + 1}</button>
+      </div>)}
+      <button type="button" className="button secondary" disabled={steps.length >= 50}
+        onClick={() => setSteps(current => [...current, {
+          position: Math.max(...current.map(row => row.position)) + 1, instruction: '', expected_result: null,
+        }])}>Add step</button>
+    </div> : <Textarea name="steps" title="Steps (one per line)" />}
     <Textarea name="expected_result" title="Expected result" value={revision?.expected_result} />
     <Submit busy={busy}>{revision ? 'Save new revision' : 'Create test case'}</Submit>
   </Form>
@@ -64,12 +80,15 @@ export function Cases({ project, id }: { project: Project; id?: string }) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [suite, setSuite] = useState('')
+  const [archived, setArchived] = useState(false)
   const [dialog, setDialog] = useState(id === 'import' ? 'import' : '')
   const editor = canEdit(project.role)
   const action = useAction()
   const features = useLoad(scope, () => items<Group>(`${scope}/features`))
   const suites = useLoad(scope, () => items<Group>(`${scope}/suites`))
-  const path = `${scope}/cases?${new URLSearchParams({ ...(status && { review_state: status }), ...(suite && { suite_id: suite }) })}`
+  const path = `${scope}/cases?${new URLSearchParams({
+    archived: String(archived), ...(status && { review_state: status }), ...(suite && { suite_id: suite }),
+  })}`
   const cases = useLoad(path, () => items<TestCase>(path))
   if (id && id !== 'import') return <CaseDetail project={project} id={id} features={features.data ?? []} suites={suites.data ?? []} />
   const shown = cases.data?.filter(item => `${item.key} ${item.description}`.toLowerCase().includes(query.toLowerCase()))
@@ -93,6 +112,9 @@ export function Cases({ project, id }: { project: Project; id?: string }) {
           <option value="">All review states</option>{choices(['draft','pending','approved','rejected']).map(v => <option key={v.value} value={v.value}>{v.label}</option>)}</select>
         <select aria-label="Filter by suite" value={suite} onChange={e => setSuite(e.target.value)}><option value="">All suites</option>
           {suites.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+        <select aria-label="Filter by archive state" value={String(archived)} onChange={event => setArchived(event.target.value === 'true')}>
+          <option value="false">Active cases</option><option value="true">Archived cases</option>
+        </select>
       </div>
       {cases.loading && <Loading />}
       {shown?.length ? <Table headings={['Test case', 'Feature', 'Priority', 'Review', '']}>
@@ -149,14 +171,16 @@ function CaseDetail({ project, id, features, suites }: { project: Project; id: s
   return <>
     <Back path="cases" text="Test cases" />
     <Heading title={record.description} description={`${record.key} · ${revision ? `Revision ${revision.revision_number}` : 'Latest revision'}`}
-      actions={editor && <><button className="button secondary" onClick={() => setDialog('edit')}>Edit case</button>
+      actions={editor && !record.archived && <><button className="button secondary" onClick={() => setDialog('edit')}>Edit case</button>
         {record.review_state === 'draft' && !record.archived && <button className="button primary"
           disabled={action.active} onClick={() => toReview('case_revision', record.latest_revision_id)}>Request review</button>}</>} />
     <ActionNotice action={action} /><Notice text={detail.error || bindings.error || cites.error} />
     <div className="two-column">
       <Card title="Case details" aside={<Badge value={record.review_state} />}>
         {revision && <div className="card-body prose"><h3>Preconditions</h3><p>{revision.preconditions || 'None recorded'}</p>
-          <h3>Test steps</h3><ol>{revision.steps.map(step => <li key={step.position}>{step.instruction}</li>)}</ol>
+          <h3>Test steps</h3><ol>{revision.steps.map(step => <li key={step.position}>
+            {step.instruction}{step.expected_result && <div className="muted">Expected · {step.expected_result}</div>}
+          </li>)}</ol>
           <h3>Expected result</h3><p>{revision.expected_result}</p>
           {revision.source_quote && <blockquote>{revision.source_quote}</blockquote>}
           {cites.data?.items.map(source => <blockquote key={source.id}>{source.excerpt}<cite>{source.source_title} · v{source.version}</cite></blockquote>)}

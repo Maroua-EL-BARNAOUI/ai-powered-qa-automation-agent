@@ -149,7 +149,7 @@ export function Textarea({ name, title, placeholder, value, required = true, row
 export function Select({ name, title, options, value, optional = false }: {
   name: string; title: string; options: { value: string; label: string }[]; value?: string; optional?: boolean
 }) {
-  return <label className="field">{title}<select name={name} defaultValue={value ?? ''} required={!optional}>
+  return <label className="field">{title}<select name={name} aria-label={title} defaultValue={value ?? ''} required={!optional}>
     <option value="" disabled={!optional}>{optional ? 'None' : 'Select an option'}</option>
     {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>

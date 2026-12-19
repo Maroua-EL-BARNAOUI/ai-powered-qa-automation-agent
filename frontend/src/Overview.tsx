@@ -36,7 +36,7 @@ export function Overview({ project }: { project: Project }) {
           {runsWithResults.length ? <div className="chart-body">
             <div className="chart-legend"><span><i className="chart-passed"/>Passed</span><span><i className="chart-failed"/>Failed</span><span><i className="chart-other"/>Other</span></div>
             <div className="chart">
-              <div className="chart-axis"><span>{ceiling}</span><span>{Math.floor(ceiling / 2)}</span><span>0</span></div>
+              <div className="chart-axis"><span>{ceiling}</span><span>{ceiling / 2}</span><span>0</span></div>
               <div className="chart-frame">
                 <div className="chart-grid"><i /><i /><i /></div>
                 {runsWithResults.map(run => {
