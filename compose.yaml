@@ -1,0 +1,213 @@
+x-environment: &environment
+  QA_DATABASE_URL: postgresql+psycopg://qa_app:${QA_POSTGRES_PASSWORD:?Set QA_POSTGRES_PASSWORD}@postgres:5432/qa_agent
+  QA_OIDC_ISSUER: ${QA_OIDC_ISSUER:?Set QA_OIDC_ISSUER}
+  QA_OIDC_JWKS_URL: ${QA_OIDC_JWKS_URL:?Set QA_OIDC_JWKS_URL}
+  QA_OIDC_AUDIENCE: ${QA_OIDC_AUDIENCE:?Set QA_OIDC_AUDIENCE}
+  QA_ARTIFACT_DIR: /var/lib/qa/evidence
+  QA_DEMO_PORT: ${QA_DEMO_PORT:-8765}
+
+x-runtime: &runtime
+  image: ${QA_BACKEND_IMAGE:-qa-platform-backend:local}
+  build:
+    context: .
+    dockerfile: deploy/backend.Dockerfile
+    target: runtime
+
+x-browser: &browser
+  image: ${QA_BROWSER_IMAGE:-qa-platform-browser:local}
+  build:
+    context: .
+    dockerfile: deploy/backend.Dockerfile
+    target: browser
+
+x-app: &app
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-browser-app: &browser-app
+  <<: *app
+  # The upstream profile gates the namespace sandbox's chroot on this capability.
+  cap_add: [SYS_CHROOT]
+  security_opt:
+    - no-new-privileges:true
+    - seccomp:./deploy/chromium-seccomp.json
+  shm_size: 512m
+
+services:
+  postgres:
+    image: postgres:17.9-bookworm
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: qa_agent
+      POSTGRES_PASSWORD: ${QA_POSTGRES_ADMIN_PASSWORD:?Set QA_POSTGRES_ADMIN_PASSWORD}
+      QA_POSTGRES_PASSWORD: ${QA_POSTGRES_PASSWORD:?Set QA_POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/00-qa-app.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "qa_agent"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  migrate:
+    <<: [*runtime, *app]
+    environment: *environment
+    command: ["python", "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+
+  api:
+    <<: [*runtime, *app]
+    environment:
+      <<: *environment
+      QA_OIDC_OPERATOR_SUBJECTS: ${QA_OIDC_OPERATOR_SUBJECTS:-[]}
+      QA_WEB_ORIGIN: ${QA_WEB_ORIGIN:-http://127.0.0.1:8080}
+      QA_WEB_OIDC_CLIENT_ID:
+      QA_WEB_OIDC_CLIENT_SECRET:
+      QA_WEB_OIDC_AUDIENCE_PARAMETER: ${QA_WEB_OIDC_AUDIENCE_PARAMETER:-resource}
+      QA_JIRA_SITES:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes: [evidence:/var/lib/qa/evidence:ro]
+    networks: [data, web]
+    restart: unless-stopped
+
+  dashboard:
+    <<: *app
+    image: ${QA_DASHBOARD_IMAGE:-qa-platform-dashboard:local}
+    build:
+      context: .
+      dockerfile: deploy/dashboard.Dockerfile
+    ports:
+      - "127.0.0.1:${QA_WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [web]
+    restart: unless-stopped
+
+  cart:
+    <<: [*runtime, *app]
+    command: ["python", "examples/cart_demo.py", "--port", "${QA_DEMO_PORT:-8765}"]
+    environment:
+      QA_DEMO_PORT: ${QA_DEMO_PORT:-8765}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; from urllib.request import urlopen; urlopen('http://127.0.0.1:' + os.environ['QA_DEMO_PORT'] + '/cart', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    networks: [data]
+    restart: unless-stopped
+
+  execution:
+    <<: [*browser, *browser-app]
+    environment: *environment
+    command: ["python", "-m", "qa_agent.execution.worker"]
+    network_mode: service:cart
+    depends_on:
+      cart:
+        condition: service_healthy
+        restart: true
+      migrate:
+        condition: service_completed_successfully
+    volumes: [evidence:/var/lib/qa/evidence]
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    volumes: [chroma_data:/data]
+    networks: [data]
+    restart: unless-stopped
+
+  analysis:
+    <<: [*browser, *browser-app]
+    environment:
+      <<: *environment
+      QA_CHROMA_URL: http://chroma:8000
+      QA_LLM_API_KEY:
+      QA_LLM_MODEL:
+      QA_EMBEDDING_MODEL:
+    command: ["python", "-m", "qa_agent.application.analysis_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      chroma:
+        condition: service_started
+    volumes: [evidence:/var/lib/qa/evidence]
+    networks: [data, providers]
+    restart: on-failure
+
+  generation:
+    <<: [*runtime, *app]
+    profiles: [generation]
+    environment:
+      <<: *environment
+      QA_CHROMA_URL: http://chroma:8000
+      QA_LLM_API_KEY:
+      QA_LLM_MODEL:
+      QA_EMBEDDING_MODEL:
+    command: ["python", "-m", "qa_agent.application.generation_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      chroma:
+        condition: service_started
+    networks: [data, providers]
+    restart: on-failure:3
+
+  jira:
+    <<: [*runtime, *app]
+    profiles: [jira]
+    environment:
+      <<: *environment
+      QA_JIRA_SITES:
+    command: ["python", "-m", "qa_agent.application.jira_worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, providers]
+    restart: on-failure:3
+
+  mcp:
+    <<: [*runtime, *app]
+    profiles: [mcp]
+    environment:
+      <<: *environment
+      QA_MCP_RESOURCE_URL: ${QA_MCP_RESOURCE_URL:-http://127.0.0.1:8081/mcp}
+      QA_JIRA_SITES:
+    command: ["python", "-m", "uvicorn", "qa_agent.mcp.server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    ports:
+      - "127.0.0.1:${QA_MCP_PORT:-8081}:8001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, providers]
+    restart: unless-stopped
+
+networks:
+  data:
+    internal: true
+  web:
+  providers:
+
+volumes:
+  postgres_data:
+  evidence:
+  chroma_data:

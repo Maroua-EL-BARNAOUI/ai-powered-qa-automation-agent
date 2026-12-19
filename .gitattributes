@@ -1,0 +1,2 @@
+*.sh text eol=lf
+deploy/chromium-seccomp.json text eol=lf

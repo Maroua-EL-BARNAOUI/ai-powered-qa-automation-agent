@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17.9-bookworm
+        env:
+          POSTGRES_USER: qa_ci
+          POSTGRES_DB: qa_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U qa_ci -d qa_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+        ports:
+          - '127.0.0.1::5432'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0
+        with:
+          version: '0.11.1'
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Configure the test database URL
+        env:
+          PG_TEST_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          database="postgresql+psycopg://qa_ci@127.0.0.1:$PG_TEST_PORT/qa_ci"
+          printf 'QA_DATABASE_URL=%s\nQA_TEST_DATABASE_URL=%s\n' "$database" "$database" >> "$GITHUB_ENV"
+      - name: Install locked dependencies
+        run: uv sync --locked --extra test
+      - name: Lint Python
+        run: uv run --no-sync ruff check .
+      - name: Check database migrations
+        run: |
+          uv run --no-sync alembic -c alembic.ini upgrade head
+          uv run --no-sync alembic -c alembic.ini check
+      - name: Install sandboxed browser dependencies
+        run: uv run --no-sync playwright install --with-deps chromium
+      - name: Run unit and integration tests
+        run: uv run --no-sync pytest -q -ra
+
+  frontend:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --no-fund
+      - name: Type-check and build the dashboard
+        run: npm run build
+
+  compose:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      QA_WEB_ORIGIN: http://127.0.0.1:8080
+      QA_MCP_RESOURCE_URL: http://127.0.0.1:8081/mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure an isolated test stack
+        run: |
+          umask 077
+          cp .env.compose.example "$RUNNER_TEMP/qa-compose.env"
+          {
+            printf 'QA_POSTGRES_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'QA_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+          } >> "$RUNNER_TEMP/qa-compose.env"
+      - name: Build and start Docker Compose
+        run: |
+          docker compose --project-name qa-ci --env-file "$RUNNER_TEMP/qa-compose.env" \
+            --profile mcp up -d --build --wait --wait-timeout 150
+      - name: Verify the containerized QA stack
+        run: bash deploy/verify-stack.sh --project-name qa-ci --env-file "$RUNNER_TEMP/qa-compose.env" --profile mcp
+      - name: Show failing service output
+        if: failure()
+        run: docker compose --project-name qa-ci --env-file "$RUNNER_TEMP/qa-compose.env" --profile mcp logs --tail 80
+      - name: Remove the ephemeral stack
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/qa-compose.env"; then
+            docker compose --project-name qa-ci --env-file "$RUNNER_TEMP/qa-compose.env" \
+              --profile mcp down --volumes --remove-orphans
+            rm -f "$RUNNER_TEMP/qa-compose.env"
+          fi
