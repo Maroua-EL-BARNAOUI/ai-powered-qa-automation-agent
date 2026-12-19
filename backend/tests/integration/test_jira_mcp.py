@@ -194,6 +194,8 @@ def test_jira_and_http_mcp_share_approval_dedup_and_review_permissions(api, proj
     revision = initial["latest_revision_id"]
     url = f"{prefix}/jira-drafts/{initial['id']}/revisions/{revision}/submission"
     request_headers = {**auth("reviewer"), "Idempotency-Key": "jira-create-one"}
+    empty_submission = client.get(url, headers=auth("viewer"))
+    assert empty_submission.status_code == 200 and empty_submission.json() is None
     unaware = client.post(url, headers=request_headers)
     assert unaware.status_code == 409 and not destination.writes
 
@@ -265,6 +267,10 @@ def test_jira_and_http_mcp_share_approval_dedup_and_review_permissions(api, proj
         assert client.post(url, headers=request_headers).json()["id"] == created["id"]
         worker = JiraWorker(client.app.state.sessions, cloud)
         assert worker.tick()
+        saved_submission = client.get(url, headers=auth("viewer"))
+        assert saved_submission.status_code == 200
+        assert saved_submission.json()["issue_key"] == "QA-1"
+        assert client.get(url, headers=auth("outsider")).status_code == 404
         repeated = call(
             mcp,
             "reviewer-write",

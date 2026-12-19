@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,20 @@ class Settings(BaseSettings):
     chroma_url: AnyHttpUrl | None = None
     jira_sites: dict[JiraSite, JiraCredential] = Field(default_factory=dict, repr=False)
     mcp_resource_url: AnyHttpUrl | None = None
+    web_origin: AnyHttpUrl | None = None
+    web_oidc_client_id: str | None = Field(default=None, min_length=1, max_length=250)
+    web_oidc_client_secret: SecretStr | None = None
+    web_oidc_audience_parameter: Literal["resource", "audience", "none"] = "resource"
+
+    @field_validator("web_origin")
+    @classmethod
+    def validate_web_origin(cls, value):
+        if value is not None and (
+            value.username or value.password or value.query or value.fragment or value.path not in {None, "/"}
+            or (value.scheme != "https" and value.host not in {"localhost", "127.0.0.1", "[::1]"})
+        ):
+            raise ValueError("Configure a bare HTTPS dashboard origin or a loopback HTTP origin.")
+        return value
 
     @property
     def demo_origin(self) -> str:
